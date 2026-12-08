@@ -30,6 +30,8 @@ type State = {
 }
 
 const FRAME_MS = 110
+/** Without the window's focus, one frame in this many: about 3 a second. */
+const UNFOCUSED_EVERY = 3
 const GROW_PER_FRAME = 0.012
 /** The pet's corner is small: more flakes per cell, so the weather reads. */
 const densityOf = (p: Props) => (p.mode === 'pet' ? 1.4 : 1)
@@ -101,9 +103,13 @@ const Scene: ClientModule<Props, State> = (props, surface) => {
       roam: startRoam(size.cols, size.rows, size.pw, size.ph),
     }
     surface.setState(state)
+    let ticks = 0
     surface.every(FRAME_MS, () => {
       const now = latest.get(surface)
-      if (!now || !surface.isWindowFocused || surface.isMotionReduced) return
+      ticks += 1
+      if (!now || surface.isMotionReduced) return
+      // Unfocused (another window has the focus): slower, not stopped, so a desk beside it still lives.
+      if (!surface.isWindowFocused && ticks % UNFOCUSED_EVERY !== 0) return
       const size = sizeOf(now.props, surface)
       const moved = next(now.state, now.props, size, surface.beneath)
       latest.set(surface, { props: now.props, state: moved })

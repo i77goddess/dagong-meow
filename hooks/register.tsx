@@ -191,7 +191,8 @@ async function skyAreaOf($: $): Promise<SkyArea> {
 /** The sky button: the whole window, or back over the pet. */
 async function setSkyArea($: $, to: SkyArea) {
   await update($, skyChoice, () => to)
-  await $.store.set(SKY_KEY, to)
+  // The store is one locked file every session shares: a busy lock only loses the memory for next time.
+  await $.store.set(SKY_KEY, to).catch(() => {})
 }
 
 async function chipOf($: $): Promise<ChipProps> {
@@ -202,7 +203,7 @@ async function chipOf($: $): Promise<ChipProps> {
 /** Folds the pet, closes it (until /meow show, in every session), or brings it back. */
 async function setShown($: $, to: Shown) {
   await update($, shown, () => to)
-  await $.store.set(CLOSED_KEY, to === 'off')
+  await $.store.set(CLOSED_KEY, to === 'off').catch(() => {})
 }
 
 async function caption($: $, p: SceneProps) {

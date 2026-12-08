@@ -34,6 +34,8 @@ export type SkyProps = {
 type State = { t: number; sky: Sky; wander: Wander | null; petT: number; pings: number; moodT: number; mood: string }
 
 const FRAME_MS = 110
+/** Without the window's focus, one frame in this many: about 3 a second. */
+const UNFOCUSED_EVERY = 3
 
 const latest = new WeakMap<object, { props: SkyProps; state: State }>()
 
@@ -82,9 +84,13 @@ const TallSky: ClientModule<SkyProps, State> = (props, surface) => {
       mood: pet?.mood ?? '',
     }
     surface.setState(state)
+    let ticks = 0
     surface.every(FRAME_MS, () => {
       const now = latest.get(surface)
-      if (!now || !surface.isWindowFocused || surface.isMotionReduced) return
+      ticks += 1
+      if (!now || surface.isMotionReduced) return
+      // Unfocused (another window has the focus): slower, not stopped, so the sky beside it still falls.
+      if (!surface.isWindowFocused && ticks % UNFOCUSED_EVERY !== 0) return
       const w = Math.max(1, surface.columns || now.props.cols)
       const h = Math.max(1, surface.rows || now.props.rows)
       const s = now.state
