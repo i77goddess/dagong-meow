@@ -1,3 +1,5 @@
+<img src=".claude-plugin/icon.png" alt="打工喵" width="128" align="right">
+
 # dagong-meow 打工喵
 
 [English](README.md) | **中文**
