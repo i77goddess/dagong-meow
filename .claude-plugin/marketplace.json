@@ -1,0 +1,11 @@
+{
+  "name": "dagong-meow",
+  "owner": { "name": "dagong-meow contributors" },
+  "plugins": [
+    {
+      "name": "dagong-meow",
+      "source": "./",
+      "description": "打工喵: a tiny monochrome desk pet for Claude Code that works along with Claude under the real weather."
+    }
+  ]
+}

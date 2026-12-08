@@ -1,0 +1,110 @@
+{
+  "name": "dagong-meow",
+  "version": "0.1.1",
+  "description": "A tiny monochrome desk pet in the corner above the prompt: it works between two growing paper stacks under the real weather, acting out what Claude is doing.",
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "location": {
+      "type": "string",
+      "title": "Weather location",
+      "description": "A city name for wttr.in, such as Beijing. Leave empty to let wttr.in guess from your IP address.",
+      "default": ""
+    },
+    "weather": {
+      "type": "string",
+      "title": "Weather",
+      "description": "auto follows the real weather; any other value pins it.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "clear",
+        "cloudy",
+        "fog",
+        "rain",
+        "snow",
+        "storm"
+      ]
+    },
+    "widget": {
+      "type": "boolean",
+      "title": "Desk pet in the corner",
+      "description": "Show the desk pet in the lower-right corner, above the prompt (fullscreen terminal, desktop Code tab).",
+      "default": true
+    },
+    "autoOpen": {
+      "type": "boolean",
+      "title": "Open the big desk pane at start",
+      "description": "Also open the large desk pane beside the chat when a session starts. /meow pane opens it any time.",
+      "default": false
+    },
+    "species": {
+      "type": "string",
+      "title": "Desk pet",
+      "description": "Who sits at the desk.",
+      "default": "cat",
+      "options": [
+        "cat",
+        "owl",
+        "robot",
+        "human"
+      ]
+    },
+    "size": {
+      "type": "string",
+      "title": "Desk pet's corner",
+      "description": "How wide the pet's corner is, and how tall it may grow: small (26x9), tall (30x16), huge (36x22) or sky (30x60). The terminal caps how far it floats above the prompt (often 8 rows); the weather above it is skyArea's.",
+      "default": "sky",
+      "options": [
+        "small",
+        "tall",
+        "huge",
+        "sky"
+      ]
+    },
+    "skyArea": {
+      "type": "string",
+      "title": "Where the weather falls",
+      "description": "The terminal lets the pet's corner float only a few rows above the prompt, so the weather goes on above it, behind the transcript's text: column (a strip over the pet, the window's full height), window (the whole window) or off.",
+      "default": "column",
+      "options": [
+        "column",
+        "window",
+        "off"
+      ]
+    },
+    "roam": {
+      "type": "boolean",
+      "title": "Move house when covered",
+      "description": "When the transcript's text covers the pet's desk for a couple of seconds, it packs the desk into a backpack, walks to the clearest spot in its corner and unpacks there; it walks home once home is clear again.",
+      "default": true
+    },
+    "petPlace": {
+      "type": "string",
+      "title": "Where the pet lives",
+      "description": "corner: in its floating corner above the prompt, dodging text that covers it. screen: wandering the whole screen in the layer under the interface (behind the text, not clickable; the corner keeps a row with the meters and buttons, and a click on it pets the pet).",
+      "default": "corner",
+      "options": [
+        "corner",
+        "screen"
+      ]
+    },
+    "screenBottom": {
+      "type": "string",
+      "title": "Rows kept clear at the bottom (screen)",
+      "description": "With petPlace screen: how many rows at the bottom of the window the pet stays above. At home its desk should stand just above the corner's row of meters: if that row hides the desk, raise it by one; if there is a gap between them, lower it.",
+      "default": "8",
+      "options": [
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14"
+      ]
+    }
+  }
+}
