@@ -29,19 +29,28 @@ const WTTR = JSON.stringify({
 type EngineOptions = {
   toolIsError?: boolean
   ctxPercent?: () => number
+  /** When the five-hour window resets; past it, usage leaves the window out, as the engine does. */
+  fiveHourResetsAt?: number
 }
 
-const engine = (on: On, { toolIsError = false, ctxPercent = () => 25 }: EngineOptions = {}) => {
-  mock.clock(on)
+const engine = (on: On, { toolIsError = false, ctxPercent = () => 25, fiveHourResetsAt }: EngineOptions = {}) => {
+  const clock = mock.clock(on)
   mock.store(on)
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('session.state', (_, e) => ({ status: e.status }))
   on('command.register', () => ({ value: { command: 'meow' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: ctxPercent() * 2_000, window: 200_000, percent: ctxPercent() }, rateLimits: [{ kind: 'five_hour', percentUsed: 23.5 }, { kind: 'seven_day', percentUsed: 81 }] } }))
+  on('session.usage', () => {
+    const fiveHour = fiveHourResetsAt === undefined
+      ? [{ kind: 'five_hour', percentUsed: 23.5 }]
+      : clock.now() < fiveHourResetsAt ? [{ kind: 'five_hour', percentUsed: 23.5, resetsAt: new Date(fiveHourResetsAt).toISOString() }] : []
+    const context = { tokens: ctxPercent() * 2_000, window: 200_000, percent: ctxPercent() }
+    return { value: { startedAt: 0, context, rateLimits: [...fiveHour, { kind: 'seven_day', percentUsed: 81 }] } }
+  })
   on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: WTTR } }))
   on('tool.call', () => (toolIsError ? { result: {}, isError: true as const } : { result: {} }))
+  return clock
 }
 
 test('the pane draws the animated scene where a Client can run, a still frame elsewhere', async ($, on) => {
@@ -154,6 +163,19 @@ test('ctx follows each model response of the main loop, mid-turn', async ($, on)
   expect(await ctxNow()).toContain('ctx 25%')
   await step()
   expect(await ctxNow()).toContain('ctx 40%')
+})
+
+test('5h clears when its window resets, with no event from the engine', async ($, on) => {
+  const clock = engine(on, { fiveHourResetsAt: 60_000 })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...CORNER, surface: 'terminal' })
+  await ui.advance(300)
+  expect(await ui.find({ type: 'Text', text: /5h 24%/, in: 'pet' })).toBeDefined()
+
+  await clock.advance(61_000)
+  await ui.advance(300)
+  expect(await ui.find({ type: 'Text', text: /5h --.*wk 81%/, in: 'pet' })).toBeDefined()
+  await ui.unmount()
 })
 
 test('the bottom row shows ctx, 5h and weekly use; its buttons fold, unfold and close the pet', async ($, on) => {

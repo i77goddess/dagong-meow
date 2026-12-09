@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { DeskView, Mood, Shown, SkyArea, Species, Weather, WeatherKind } from '../types'
 import { MOOD_WORDS, WEATHER_KINDS, isWeatherKind, skyOfCode, stillFrame, type SceneProps } from './art'
@@ -104,6 +104,13 @@ function refreshLater($: $, ms: number) {
   })
 }
 
+/**
+ * The next rate-limit reset. The engine drops a window's figure when it
+ * resets but raises no event, so without this the old figure stays drawn
+ * until the next response.
+ */
+const reset = { at: 0, timer: null as Timer | null }
+
 async function measure($: $) {
   const usage = await $.session.usage()
   const ctx = usage.context.percent ?? null
@@ -113,6 +120,16 @@ async function measure($: $) {
   await update($, view, v =>
     v.ctx === ctx && v.fiveHour === fiveHour && v.week === week ? v : { ...v, ctx, fiveHour, week },
   )
+  const now = await $.clock.now()
+  const due = Math.min(...usage.rateLimits.map(r => Date.parse(r.resetsAt ?? '')).filter(t => t > now))
+  if (Number.isFinite(due) && due !== reset.at) {
+    reset.timer?.cancel()
+    reset.at = due
+    reset.timer = $.clock.after(due - now + 1_000, () => {
+      reset.at = 0
+      void measure($).catch(() => {})
+    })
+  }
 }
 
 type WttrReply = {
