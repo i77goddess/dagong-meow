@@ -26,7 +26,12 @@ const WTTR = JSON.stringify({
 })
 
 /** The engine beneath the mod: just enough for it to start. */
-const engine = (on: On, toolIsError = false) => {
+type EngineOptions = {
+  toolIsError?: boolean
+  ctxPercent?: () => number
+}
+
+const engine = (on: On, { toolIsError = false, ctxPercent = () => 25 }: EngineOptions = {}) => {
   mock.clock(on)
   mock.store(on)
   on('prompt.submit', (_, e) => ({ text: e.text }))
@@ -34,7 +39,7 @@ const engine = (on: On, toolIsError = false) => {
   on('command.register', () => ({ value: { command: 'meow' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: 50_000, window: 200_000, percent: 25 }, rateLimits: [{ kind: 'five_hour', percentUsed: 23.5 }, { kind: 'seven_day', percentUsed: 81 }] } }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: ctxPercent() * 2_000, window: 200_000, percent: ctxPercent() }, rateLimits: [{ kind: 'five_hour', percentUsed: 23.5 }, { kind: 'seven_day', percentUsed: 81 }] } }))
   on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: WTTR } }))
   on('tool.call', () => (toolIsError ? { result: {}, isError: true as const } : { result: {} }))
 }
@@ -69,7 +74,7 @@ test('the caption follows the real weather and the session', async ($, on) => {
 })
 
 test('a failed tool call makes the worker sweat, and /meow pins the sky', async ($, on) => {
-  engine(on, true)
+  engine(on, { toolIsError: true })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.session.state({ status: 'busy' })
   await $.tool.call({ tool: 'Bash', command: 'false' })
@@ -124,6 +129,31 @@ test('/meow picks the pet and the sky, and leaves the big pane closed', async ($
   expect(await ui.find({ type: 'Text', text: /,___,/, in: 'pet' })).toBeDefined()
   await ui.unmount()
   expect(await run('fish')).toMatchObject({ text: expect.stringContaining('Unknown choice') })
+})
+
+test('ctx follows each model response of the main loop, mid-turn', async ($, on) => {
+  let percent = 25
+  engine(on, { ctxPercent: () => percent })
+  on('turn.step', async function* (_, e) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'tool_use' }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ctxNow = async () => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+    const text = (await ui.find({ type: 'Text', text: /turns/ }))?.text
+    await ui.unmount()
+    return text
+  }
+  const step = async (agentId?: string) => {
+    for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'opus', messageCount: 3, agentId })) void _
+  }
+
+  expect(await ctxNow()).toContain('ctx 25%')
+  percent = 40
+  await step('sub-1')
+  expect(await ctxNow()).toContain('ctx 25%')
+  await step()
+  expect(await ctxNow()).toContain('ctx 40%')
 })
 
 test('the bottom row shows ctx, 5h and weekly use; its buttons fold, unfold and close the pet', async ($, on) => {

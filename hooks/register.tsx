@@ -380,9 +380,17 @@ export const register: Register = (on, options) => {
       desk.running = Math.max(0, desk.running - 1)
       if (desk.running === 0) desk.activity = 'think'
       await refresh($).catch(() => {})
-      void measure($).catch(() => {})
     }
   }).catch(($, e, next) => next(e))
+
+  // The context fill moves with each model response, not with tool calls:
+  // a tool's result is only counted once the next response reports it.
+  // Subagents' requests fill their own windows, not the main one.
+  on('turn.step', async function* ($, e, next) {
+    const step = yield* next(e)
+    if (e.agentId === undefined) void measure($).catch(() => {})
+    return step
+  })
 
   // The rate-limit windows move between turns too.
   on('session.measure', async ($, e, next) => {
