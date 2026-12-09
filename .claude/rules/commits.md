@@ -21,5 +21,4 @@ Verified:
 - `claude plugin test .` passes.
 - User-visible changes are in both `README.md` and `README.zh-CN.md`.
 - A release bumps the version, which lives only in `.claude-plugin/plugin.json` (`marketplace.json` has none).
-- `.claude-plugin/types/` is never staged; the engine regenerates it.
-- The repo is public: keep local paths, email addresses, logs and names of unrelated projects out of files and messages.
+- The repo is public: keep local paths, email addresses and names of unrelated projects out of files and messages. Generated and local files are covered by `.gitignore`; extend it rather than leaving files unstaged by hand.

@@ -1,0 +1,19 @@
+# Written by the engine when it loads the plugin from this folder
+.claude-plugin/types/
+.mcpb-cache/
+
+# tsc output: the mod ships its .ts/.tsx sources, never compiled .js
+hooks/**/*.js
+
+# Personal Claude Code files
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Logs, OS and editor files
+*.log
+.DS_Store
+Thumbs.db
+*~
+*.swp
+.idea/
+.vscode/
