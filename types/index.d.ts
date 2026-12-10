@@ -41,6 +41,12 @@ export type Shown = 'pet' | 'chip' | 'off'
 /** Where the tall sky falls: a column over the pet, the whole window, or nowhere. */
 export type SkyArea = 'column' | 'window' | 'off'
 
+/**
+ * The corner desk's cells: its left edge `right` columns in from its float's
+ * right edge, its bottom `below` rows up from the float's bottom.
+ */
+export type DeskPlace = { right: number; columns: number; below: number; rows: number }
+
 declare module 'claude-code' {
   interface PluginState {
     'dagong-meow': {
@@ -53,6 +59,8 @@ declare module 'claude-code' {
       skyArea: SkyArea | null
       /** Clicks on the corner's strip while the pet roams the screen: each one pets it. */
       petPings: number
+      /** Where the corner desk stands, as it posts: columns in from its float's right edge. Null before its first post. */
+      desk: DeskPlace | null
     }
   }
 }

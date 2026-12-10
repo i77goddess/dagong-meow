@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { canvas, composeScene, drawSky, initSky, seeded, skyOfCode, stepSky, type SceneProps } from './art'
+import { canvas, composeScene, drawSky, gustOf, initSky, mask, put, seeded, skyOfCode, stepSky, type SceneProps } from './art'
 import { composePet, composeWalker, type PetProps } from './pet'
 import { PROMPT_ROWS, startWander, stepWander, wanderHome } from './wander'
 import { PACK_FRAMES, homeOf, startRoam, stepRoam, type Roam, type Shape } from './roam'
@@ -144,7 +144,7 @@ test('ctx follows each model response of the main loop, mid-turn', async ($, on)
   let percent = 25
   engine(on, { ctxPercent: () => percent })
   on('turn.step', async function* (_, e) {
-    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'tool_use' }
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'tool_use', usage: null }
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const ctxNow = async () => {
@@ -246,8 +246,20 @@ test('the weather goes on above a short corner, in a column of the underlay', as
   await pet.advance(300)
   expect(await pet.find({ type: 'Text', text: /\[v\|-\|x\]/, in: 'pet' })).toBeDefined()
   const wide = await $.ui.mount({ ...UNDERLAY, surface: 'terminal' })
-  expect((await wide.find({ type: 'Client', key: 'sky' }))?.props).toMatchObject({ props: { cols: 160, rows: 48 } })
+  // The 30-wide desk at home, one column in from the right: the twister keeps out of it.
+  expect((await wide.find({ type: 'Client', key: 'sky' }))?.props).toMatchObject({
+    props: { cols: 160, rows: 48, keepOut: [{ x: 129, columns: 30 }] },
+  })
   await wide.unmount()
+  // The desk moved house 50 columns to the left and 10 rows up: the kept-out cells follow it,
+  // its bottom 10 rows above the ground (48 rows less screenBottom's 8).
+  await pet.post({ desk: { right: 80, columns: 30, below: 10, rows: 11 } })
+  const moved = await $.ui.mount({ ...UNDERLAY, surface: 'terminal' })
+  expect((await moved.find({ type: 'Client', key: 'sky' }))?.props).toMatchObject({
+    props: { bottom: 8, keepOut: [{ x: 79, columns: 30, y: 19, rows: 11 }] },
+  })
+  await moved.unmount()
+  await pet.post({ desk: { right: 30, columns: 30, below: 0, rows: 11 } })
   await pet.pointer({ type: 'down', x: 23, y: 29, button: 'left' })
   await pet.advance(300)
   await pet.unmount()
@@ -273,6 +285,8 @@ test('petPlace screen: the pet roams the underlay, the corner keeps a clickable 
   const screen = await $.ui.mount({ ...UNDERLAY, surface: 'terminal' })
   const sky = await screen.find({ type: 'Client', key: 'sky' })
   expect(sky?.props).toMatchObject({ props: { cols: 160, rows: 48, area: 'column', pet: { species: 'cat', pings: 0 } } })
+  // The strip keeps out only its own row, just above the prompt: the column over it stays open to a twister.
+  expect(sky?.props).toMatchObject({ props: { keepOut: [{ x: 129, columns: 30, y: 39, rows: 1 }] } })
   await screen.advance(1_000)
   expect(await screen.find({ type: 'Text', text: /\/\\_\/\\/, in: 'sky' })).toBeDefined()
 
@@ -349,6 +363,139 @@ test('the tall sky falls through a column and a whole window', () => {
         expect(c.ch.every(ch => ch.length === 1)).toBe(true)
       }
     }
+  }
+})
+
+test('a storm blows wind, debris and a twister that rain never draws', () => {
+  const [w, h] = [50, 20]
+  const seen = (weather: 'rain' | 'storm') => {
+    const rnd = seeded(11)
+    let sky = initSky(weather, false, w, h, rnd)
+    const chars = new Set<string>()
+    for (let t = 0; t < 160; t++) {
+      const c = canvas(w, h)
+      sky = stepSky(sky, c, t, rnd)
+      drawSky(c, sky, t, false)
+      for (const ch of c.ch) chars.add(ch)
+    }
+    return chars
+  }
+  const rain = seen('rain')
+  const storm = seen('storm')
+  for (const ch of ['~', '_', '(', '|']) {
+    expect(rain.has(ch)).toBe(false)
+    expect(storm.has(ch)).toBe(true)
+  }
+  // Over the whole screen a twister touches down on the prompt's top, not the hidden last rows,
+  // or hangs in the air with no dust; the funnel never reaches below the ground.
+  const [tw, th, ground] = [60, 40, 32]
+  const rnd = seeded(11)
+  let sky = initSky('storm', false, tw, th, rnd)
+  const dustRows = new Set<number>()
+  const feet = new Set<number>()
+  for (let t = 0; t < 3000; t++) {
+    const c = canvas(tw, th)
+    sky = stepSky(sky, c, t, rnd, ground)
+    drawSky(c, sky, t, false, ground)
+    c.ch.forEach((ch, i) => ch === ':' && dustRows.add(Math.floor(i / tw)))
+    const twister = sky.parts.find(p => p.ch === 'T' && p.vy > 0)
+    if (twister) feet.add(twister.y)
+  }
+  expect([...dustRows]).toEqual([ground - 1])
+  expect(feet.has(ground)).toBe(true)
+  expect([...feet].some(y => y < ground)).toBe(true)
+  expect(Math.max(...feet)).toBeLessThanOrEqual(ground)
+  expect(gustOf(0)).toBe(0)
+  for (let t = 0; t < 300; t++) expect(gustOf(t)).toBeGreaterThanOrEqual(0)
+  expect(Math.max(...Array.from({ length: 300 }, (_, t) => gustOf(t)))).toBeGreaterThan(0.9)
+})
+
+test('a twister stands clear of the desk, a kept-out float and a walking pet', () => {
+  const [w, h, ground] = [100, 40, 32]
+  const keepOut = [{ x: 0, columns: 12 }]
+  const spots = new Set<string>()
+  // Two boxes overlap when both their columns and their rows do.
+  const overlaps = (a: number[], b: number[]) => a[0]! <= b[1]! && b[0]! <= a[1]! && a[2]! <= b[3]! && b[2]! <= a[3]!
+  for (const seed of [1, 2, 3]) {
+    const rnd = seeded(seed)
+    let sky = initSky('storm', false, w, h, rnd)
+    for (let t = 0; t < 1000; t++) {
+      // A 30-wide desk at home on the right; a 14-wide pet walks right to left along the ground, and back.
+      const petX = Math.round(Math.abs(((t * 0.5) % 160) - 80))
+      const c = canvas(w, h)
+      for (let y = ground - 8; y < ground; y++) {
+        for (let x = 70; x < 100; x++) put(c, x, y, '#')
+        for (let x = petX; x < petX + 14; x++) put(c, x, y, '@')
+      }
+      sky = stepSky(sky, c, t, rnd, ground, keepOut)
+      const twister = sky.parts.find(p => p.ch === 'T')
+      if (!twister || twister.vy === 0) continue
+      // [left, right, top, bottom], inclusive: its widest row, its rope's sway of one, its rows (vy).
+      const reach = Math.round((twister.vy - 1) * 0.6) + 1
+      const funnel = [Math.floor(twister.x) - reach, Math.floor(twister.x) + reach, twister.y - twister.vy, twister.y - 1]
+      spots.add(`${Math.floor(twister.x / 10)},${Math.floor(twister.y / 8)}`)
+      expect(funnel[0]).toBeGreaterThanOrEqual(12)
+      expect(overlaps(funnel, [70, 99, ground - 8, ground - 1])).toBe(false)
+      expect(overlaps(funnel, [petX, petX + 13, ground - 8, ground - 1])).toBe(false)
+    }
+  }
+  // It stood, at more than one spot across the sky and up and down it.
+  expect(spots.size).toBeGreaterThan(3)
+  expect(new Set([...spots].map(s => s.split(',')[1])).size).toBeGreaterThan(1)
+})
+
+test('in a column of sky, a twister comes down inside the column, over the strip', () => {
+  // petPlace screen, skyArea column: a 160x48 sky shown only in the 30 columns over the pet's home.
+  const [w, h, ground, home] = [160, 48, 40, 128]
+  const strip = [{ x: 129, columns: 30, y: ground - 1, rows: 1 }]
+  const rnd = seeded(7)
+  let sky = initSky('storm', false, w, h, rnd)
+  let stood = 0
+  let isInside = true
+  for (let t = 0; t < 500; t++) {
+    const c = canvas(w, h)
+    mask(c, [
+      { x: 0, y: 0, columns: home, rows: h },
+      { x: home + 30, y: 0, columns: w, rows: h },
+    ])
+    sky = stepSky(sky, c, t, rnd, ground, strip)
+    const twister = sky.parts.find(q => q.ch === 'T' && q.vy > 0)
+    if (!twister) continue
+    stood += 1
+    const reach = Math.round((twister.vy - 1) * 0.6) + 1
+    if (Math.floor(twister.x) - reach < home || Math.floor(twister.x) + reach >= home + 30) isInside = false
+    // Off the strip's row: it hangs above it.
+    if (twister.y > ground - 1) isInside = false
+  }
+  expect(stood).toBeGreaterThan(0)
+  expect(isInside).toBe(true)
+})
+
+test('the /meow pane gets a twister too, beside its desk and on its floor', () => {
+  // The pane outside the fullscreen layout: as wide as the terminal, 16 rows inline.
+  for (const w of [60, 80, 120]) {
+    const h = 16
+    const p: SceneProps = { mode: 'full', mood: 'code', weather: 'storm', isHeavy: false, isNight: false, left: 0.5, right: 0.5, cols: w, rows: h }
+    const rnd = seeded(w)
+    let sky = initSky('storm', false, w, h, rnd)
+    let stood = 0
+    let isClear = true
+    for (let t = 0; t < 800; t++) {
+      const desk = composeScene(p, t, 0.5, 0.5, w, h)
+      sky = stepSky(sky, desk, t, rnd, h - 1)
+      const twister = sky.parts.find(q => q.ch === 'T' && q.vy > 0)
+      if (!twister) continue
+      stood += 1
+      // Clear of the desk: every cell of its box (with the rope's sway) was blank in the scene.
+      const reach = Math.round((twister.vy - 1) * 0.6) + 1
+      for (let y = twister.y - twister.vy; y < twister.y; y++) {
+        for (let x = Math.floor(twister.x) - reach; x <= Math.floor(twister.x) + reach; x++) {
+          if (desk.st[y * w + x] !== 0) isClear = false
+        }
+      }
+    }
+    expect(stood).toBeGreaterThan(0)
+    expect(isClear).toBe(true)
   }
 })
 

@@ -84,7 +84,7 @@ Once it is installed, the pet appears in the terminal's fullscreen layout, in th
   - fog
   - rain
   - snow, which piles up on the papers
-  - storm, where the scene flashes with each bolt of lightning
+  - storm: lightning flashes the scene, gusts of wind blow the rain sideways and send debris flying, and in a tall enough sky a twister now and then comes down on a clear spot anywhere in the sky, touching the ground or hanging in the air, never behind the pet or its desk, and lifts off again
 
   Rain and snow fall behind the conversation text and never cover it.
 

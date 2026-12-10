@@ -38,6 +38,24 @@ const densityOf = (p: Props) => (p.mode === 'pet' ? 1.4 : 1)
 
 // The newest props and state of each instance, for its timer and pointer to read.
 const latest = new WeakMap<object, { props: Props; state: State }>()
+// The desk's place as last posted, so it is posted only when it moves.
+const posted = new WeakMap<object, string>()
+
+/**
+ * Where the corner desk stands, for the tall sky to keep its twister clear:
+ * from the region's right edge and its bottom, as the region is laid out from
+ * there (above the prompt, by the right edge) and the hooks module knows
+ * neither its width nor its height.
+ */
+const deskOf = (p: Props, s: State, size: Size) =>
+  p.mode === 'pet'
+    ? {
+        right: size.cols - Math.round(s.roam.at.x),
+        columns: size.pw,
+        below: size.rows - Math.round(s.roam.at.y) - size.ph,
+        rows: size.ph,
+      }
+    : null
 
 /** The region, and the desk inside it (the whole region but for the roaming pet). */
 const sizeOf = (p: Props, s: ClientSurface<State>) => {
@@ -83,8 +101,11 @@ const next = (s: State, p: Props, size: Size, beneath: ClientSurface<State>['ben
   const isNewSky =
     s.sky.kind !== p.weather || s.sky.isHeavy !== p.isHeavy || s.sky.w !== size.cols || s.sky.h !== size.rows
   if (isNewSky) return { ...base, sky: initSky(p.weather, p.isHeavy, size.cols, size.rows, Math.random, densityOf(p)) }
-  return { ...base, sky: stepSky(s.sky, draw(p, base, size, left, right), t) }
+  return { ...base, sky: stepSky(s.sky, draw(p, base, size, left, right), t, Math.random, groundOf(p, size)) }
 }
+
+/** The pane's desk stands on a floor line along its last row: a twister stands on it too. */
+const groundOf = (p: Props, size: Size) => (p.mode === 'full' ? size.rows - 1 : size.rows)
 
 const Scene: ClientModule<Props, State> = (props, surface) => {
   const { Box, Text } = surface.elements
@@ -114,6 +135,11 @@ const Scene: ClientModule<Props, State> = (props, surface) => {
       const moved = next(now.state, now.props, size, surface.beneath)
       latest.set(surface, { props: now.props, state: moved })
       surface.setState(moved)
+      const desk = deskOf(now.props, moved, size)
+      if (desk && JSON.stringify(desk) !== posted.get(surface)) {
+        posted.set(surface, JSON.stringify(desk))
+        surface.post({ desk })
+      }
     })
     // On the desk: a button folds, spreads the sky or closes; anywhere else pets it.
     surface.onPointer(event => {
@@ -127,7 +153,9 @@ const Scene: ClientModule<Props, State> = (props, surface) => {
       if (x < 0 || y < 0 || x >= at.pw || y >= at.ph) return
       const button = buttonAt(now.props, at.pw, at.ph, x, y)
       if (button) {
-        surface.post({ action: button })
+        // A later post in the same frame replaces this one: it carries the desk too.
+        const desk = deskOf(now.props, now.state, at)
+        surface.post(desk ? { action: button, desk } : { action: button })
         return
       }
       const petted = { ...now.state, petT: Math.max(1, now.state.t) }
@@ -151,7 +179,7 @@ const Scene: ClientModule<Props, State> = (props, surface) => {
       { x: home.x + size.pw, y: 0, columns: size.cols, rows: size.rows },
     ])
   }
-  if (state.sky.w === size.cols && state.sky.h === size.rows) drawSky(scene, state.sky, state.t, props.isNight)
+  if (state.sky.w === size.cols && state.sky.h === size.rows) drawSky(scene, state.sky, state.t, props.isNight, groundOf(props, size))
 
   return (
     <Box flexDirection="column" width={size.cols} height={size.rows}>

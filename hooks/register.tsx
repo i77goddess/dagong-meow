@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { DeskView, Mood, Shown, SkyArea, Species, Weather, WeatherKind } from '../types'
-import { MOOD_WORDS, WEATHER_KINDS, isWeatherKind, skyOfCode, stillFrame, type SceneProps } from './art'
+import type { DeskPlace, DeskView, Mood, Shown, SkyArea, Species, Weather, WeatherKind } from '../types'
+import { MOOD_WORDS, WEATHER_KINDS, isWeatherKind, skyOfCode, stillFrame, type SceneProps, type Span } from './art'
 import { chipText, type ChipProps, type PetProps } from './pet'
 import type { SkyProps } from './sky'
 
@@ -22,6 +22,7 @@ const species = atom({ plugin: 'dagong-meow', key: 'species' } as const, null as
 const shown = atom({ plugin: 'dagong-meow', key: 'shown' } as const, 'pet' as Shown)
 const skyChoice = atom({ plugin: 'dagong-meow', key: 'skyArea' } as const, null as SkyArea | null)
 const petPings = atom({ plugin: 'dagong-meow', key: 'petPings' } as const, 0)
+const deskAt = atom({ plugin: 'dagong-meow', key: 'desk' } as const, null as DeskPlace | null)
 
 const SPECIES: readonly Species[] = ['cat', 'owl', 'robot', 'human']
 const isSpecies = (s: string): s is Species => (SPECIES as readonly string[]).includes(s)
@@ -217,6 +218,38 @@ async function chipOf($: $): Promise<ChipProps> {
   return { mode: 'chip', species: (await read($, species)) ?? config.species, weather: s.weather }
 }
 
+/**
+ * The cells of the window the corner's float covers: the desk where it last
+ * said it stands (home until then), or the one row of the chip or of the
+ * roaming pet's strip. Each floats one column in from the right edge, its
+ * bottom on the prompt's top, which is taken to be screenBottom rows up as
+ * the tall sky's ground is. The underlay cannot see floats, which hide it, so
+ * its twister is told to stand clear of them.
+ */
+async function cornerSpans($: $, columns: number, rows: number): Promise<Span[]> {
+  const how = await read($, shown)
+  const edge = columns - 1
+  const ground = rows - config.screenBottom
+  if (how === 'off') return []
+  if (how === 'chip') {
+    const width = chipText(await chipOf($)).length
+    return [{ x: edge - width, columns: width, y: ground - 1, rows: 1 }]
+  }
+  const pw = Math.min(PET_SIZES[config.size][0], columns - 2)
+  if (config.petPlace === 'screen') return [{ x: edge - pw, columns: pw, y: ground - 1, rows: 1 }]
+  const desk = await read($, deskAt)
+  if (!desk) return [{ x: edge - pw, columns: pw }]
+  return [{ x: edge - desk.right, columns: desk.columns, y: ground - desk.below - desk.rows, rows: desk.rows }]
+}
+
+/** Spans in window columns, moved into a sky region whose left edge is `left`. */
+const spansIn = (spans: readonly Span[], left: number) => spans.map(s => ({ ...s, x: s.x - left }))
+
+const isDeskPlace = (d: unknown): d is DeskPlace =>
+  d !== null &&
+  typeof d === 'object' &&
+  (['right', 'columns', 'below', 'rows'] as const).every(k => Number.isFinite((d as DeskPlace)[k]))
+
 /** Folds the pet, closes it (until /meow show, in every session), or brings it back. */
 async function setShown($: $, to: Shown) {
   await update($, shown, () => to)
@@ -260,6 +293,8 @@ async function screenSky($: $, cols: number, rows: number, isWorking: boolean): 
     area: pet ? area : 'window',
     isWorking,
     bottom: config.screenBottom,
+    // Laid out 2 columns in from the right when narrower than the window (the Underlay hook below).
+    keepOut: spansIn(await cornerSpans($, cols, rows), width === cols ? 0 : cols - 2 - width),
     // A props key may not hold undefined: no pet, no key.
     ...(pet ? { pet } : {}),
   }
@@ -417,8 +452,15 @@ export const register: Register = (on, options) => {
 
   // The pet's buttons and the folded chip post here.
   on('ui.message', async ($, e, next) => {
-    const data = e.data as { action?: unknown } | null
+    const data = e.data as { action?: unknown; desk?: unknown } | null
     const action = data !== null && typeof data === 'object' ? data.action : undefined
+    const desk = data !== null && typeof data === 'object' ? data.desk : undefined
+    // Written only when it moved: each write redraws the tall sky.
+    if (isDeskPlace(desk)) {
+      const { right, columns, below, rows } = desk
+      const isSame = (d: DeskPlace) => d.right === right && d.columns === columns && d.below === below && d.rows === rows
+      await update($, deskAt, d => (d && isSame(d) ? d : { right, columns, below, rows }))
+    }
     if (action === 'pet') await update($, petPings, n => n + 1)
     if (action === 'sky') await setSkyArea($, (await skyAreaOf($)) === 'window' ? 'column' : 'window')
     if (action === 'hide') await setShown($, 'chip')
@@ -506,7 +548,18 @@ export const register: Register = (on, options) => {
     const rows = e.props.rows
     room.window = `${e.props.columns}x${rows}`
     if (cols < 1 || rows < 1) return next(e)
-    const p: SkyProps = { weather: s.weather, isHeavy: s.isHeavy, isNight: s.isNight, cols, rows, density: isWindow ? 1 : 1.4 }
+    const keepOut = spansIn(await cornerSpans($, e.props.columns, rows), isWindow ? 0 : e.props.columns - 1 - cols)
+    // The ground the desk's spans are measured from: the prompt's top, screenBottom rows up.
+    const p: SkyProps = {
+      weather: s.weather,
+      isHeavy: s.isHeavy,
+      isNight: s.isNight,
+      cols,
+      rows,
+      density: isWindow ? 1 : 1.4,
+      bottom: config.screenBottom,
+      keepOut,
+    }
     const { Box, Client } = $.ui.resolve(e)
     return (
       <Box width={e.props.columns} height={rows}>

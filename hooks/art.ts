@@ -439,7 +439,7 @@ export type Particle = {
   vx: number
   vy: number
   ch: string
-  /** A phase for drift, or a fog band's length. */
+  /** A phase for drift or tumbling, or a fog band's or wind streak's length. */
   ph: number
   isFar: boolean
 }
@@ -460,6 +460,150 @@ const CLOUDS = [
   ['  .-~~-. ', ' (      )', "  '-..-' "],
   ['(_~_)'],
 ]
+
+/**
+ * How hard the storm wind blows on frame t, 0 to 1: gusts of a few seconds
+ * with lulls between, so a storm moves differently from steady rain.
+ */
+export const gustOf = (t: number) => Math.max(0, Math.sin(t * 0.06)) ** 2
+
+/** Rows of the biggest twister a sky this tall holds; fewer than the least and it is a smudge. */
+const twisterRows = (h: number) => Math.min(12, Math.max(TWISTER_LEAST, Math.floor(h * 0.5)))
+const TWISTER_LEAST = 5
+/** Half the width of a funnel's widest row. */
+const twisterHalf = (rows: number) => Math.round((rows - 1) * 0.6)
+/** Twisters only in skies this tall. */
+const TWISTER_MIN_H = 8
+
+/**
+ * Cells the twister keeps clear of: something drawn over the sky, out of its
+ * reach. Columns, and rows `y` on (or every row without `y`).
+ */
+export type Span = { x: number; columns: number; y?: number; rows?: number }
+
+/** Clear cells kept round the funnel: its rope sways one, and two more keep it off the pet. */
+const TWISTER_GAP = 3
+/** Frames a twister stands, and waits between two, at 110 ms a frame. */
+const TWISTER_STAND = [150, 300] as const
+const TWISTER_WAIT = [200, 500] as const
+/** With no clear spot, a short wait before looking again. */
+const TWISTER_RETRY = 30
+
+const between = ([lo, hi]: readonly [number, number], rnd: () => number) => lo + Math.floor(rnd() * (hi - lo))
+
+/**
+ * Whether a funnel centred on column cx, its foot on the row above `base`,
+ * fits: wholly on screen, its rows and a gap round them blank in the scene
+ * (the desk, the pet), and none of its columns in a span kept out (a float
+ * the sky cannot see, drawn over it). `rows` is the funnel's height.
+ */
+const twisterFits = (scene: Canvas, cx: number, base: number, rows: number, ground: number, keepOut: readonly Span[]) => {
+  const reach = twisterHalf(rows) + TWISTER_GAP
+  const lo = cx - reach
+  const hi = cx + reach
+  if (lo < 0 || hi >= scene.w || base < rows) return false
+  const top = base - rows - 1
+  const below = Math.min(scene.h, ground, base + 1)
+  const isKeptOut = (s: Span) =>
+    lo < s.x + s.columns && hi >= s.x && (s.y === undefined || (top < s.y + (s.rows ?? 1) && below > s.y))
+  if (keepOut.some(isKeptOut)) return false
+  for (let y = Math.max(0, top); y < below; y++) {
+    for (let x = lo; x <= hi; x++) if (!isFree(scene, x, y)) return false
+  }
+  return true
+}
+
+/**
+ * A twister stands still at a random clear spot for ph frames, drifting a
+ * little, then lifts and waits to come down somewhere else. vy holds its rows
+ * while it stands, 0 while it waits. Half the time it touches the ground; else
+ * it hangs at any height, a funnel not yet down. Its foot is on the row above
+ * y. It is as big as the spot holds, so a small sky (the /meow pane beside its
+ * desk) gets a small one. It turns back from what it would run into, and lifts
+ * at once when the walking pet boxes it in: it never passes behind the desk.
+ */
+const stepTwister = (p: Particle, scene: Canvas, ground: number, keepOut: readonly Span[], rnd: () => number): Particle => {
+  const ph = p.ph - 1
+  if (p.vy === 0) {
+    if (ph > 0) return { ...p, ph }
+    if (ground >= TWISTER_MIN_H) {
+      for (let i = 0; i < 16; i++) {
+        const x = Math.floor(rnd() * scene.w)
+        const isDown = rnd() < 0.5
+        const height = rnd()
+        for (let rows = twisterRows(ground); rows >= TWISTER_LEAST; rows--) {
+          const y = isDown ? ground : rows + Math.floor(height * (ground - rows + 1))
+          if (!twisterFits(scene, x, y, rows, ground, keepOut)) continue
+          const vx = (rnd() < 0.5 ? -1 : 1) * (0.03 + rnd() * 0.05)
+          return { ...p, x, y, vx, vy: rows, ph: between(TWISTER_STAND, rnd) }
+        }
+      }
+    }
+    return { ...p, ph: TWISTER_RETRY }
+  }
+  const lift = { ...p, vy: 0, ph: between(TWISTER_WAIT, rnd) }
+  // The sky shrank under it (a resize, a taller prompt): it lifts.
+  if (ph <= 0 || p.y > ground) return lift
+  const x = p.x + p.vx
+  if (twisterFits(scene, Math.floor(x), p.y, p.vy, ground, keepOut)) return { ...p, x, ph }
+  const back = p.x - p.vx
+  if (twisterFits(scene, Math.floor(back), p.y, p.vy, ground, keepOut)) return { ...p, x: back, vx: -p.vx, ph }
+  return lift
+}
+
+/** Storm-only parts: wind streaks `W`, tumbling debris `L` and a twister `T`. */
+const spawnWind = (parts: Particle[], isHeavy: boolean, w: number, h: number, rnd: () => number) => {
+  const streaks = Math.max(2, Math.round(h / (isHeavy ? 2.5 : 3.5)))
+  for (let i = 0; i < streaks; i++) {
+    parts.push({ x: rnd() * w, y: Math.floor(rnd() * h), vx: -(1 + rnd() * 0.8), vy: 0, ch: 'W', ph: 3 + Math.floor(rnd() * 5), isFar: true })
+  }
+  if (h <= 4) return
+  const debris = Math.max(1, Math.round(w / (isHeavy ? 14 : 22)))
+  for (let i = 0; i < debris; i++) {
+    parts.push({ x: rnd() * w, y: Math.floor(h * 0.4 + rnd() * h * 0.6), vx: -(0.6 + rnd() * 0.6), vy: 0, ch: 'L', ph: rnd() * 6.28, isFar: false })
+  }
+  // The first twister waits only a moment, so a fixed `/meow storm` shows one soon.
+  if (h >= TWISTER_MIN_H) parts.push({ x: 0, y: 0, vx: 0, vy: 0, ch: 'T', ph: between([10, 40], rnd), isFar: false })
+}
+
+/** Moves wind or debris a frame on, wrapping it back in from the right. */
+const blow = (p: Particle, w: number, h: number, gust: number, t: number, rnd: () => number): Particle => {
+  const x = p.x + p.vx * (0.35 + gust * 1.65)
+  if (p.ch === 'W') {
+    return x < -p.ph ? { ...p, x: w + rnd() * w * 0.3, y: Math.floor(rnd() * h) } : { ...p, x }
+  }
+  // Debris bobs as it flies and keeps inside the lower part of the sky.
+  const y = Math.min(h - 1, Math.max(0, p.y + Math.sin(t * 0.35 + p.ph) * 0.35))
+  return x < -1 ? { ...p, x: w + rnd() * w * 0.4, y: Math.floor(h * 0.4 + rnd() * h * 0.6) } : { ...p, x, y }
+}
+
+const DEBRIS = ['-', '\\', '|', '/']
+
+/** A funnel of n rows, its foot on the row above `base`, swaying and swirling. */
+const drawTwister = (c: Canvas, cx: number, t: number, base: number, n: number, ground: number) => {
+  const top = base - n
+  for (let r = 0; r < n; r++) {
+    const half = Math.round((n - 1 - r) * 0.6)
+    // The thin end sways the most, as a rope does.
+    const x = cx + Math.round(Math.sin(t * 0.2 + r * 0.7) * 1.5 * (r / n))
+    const y = top + r
+    if (half === 0) {
+      put(c, x, y, cyc(['(', ')'], t >> 1), 1, true)
+      continue
+    }
+    const isRope = half <= 2
+    put(c, x - half, y, isRope ? '(' : '\\', 1, true)
+    put(c, x + half, y, isRope ? ')' : '/', 1, true)
+    for (let j = 1; j < half * 2; j++) {
+      const k = (j + r * 2 - t) & 3
+      if (k === 0 || k === 2) put(c, x - half + j, y, k === 0 ? '~' : '-', 2, true)
+    }
+  }
+  // Dust kicked up where it touches down; a funnel in the air raises none.
+  if (base < ground) return
+  put(c, cx - 3, ground - 1, t & 2 ? '.:' : ':.', 2, true)
+  put(c, cx + 2, ground - 1, t & 2 ? ':.' : '.:', 2, true)
+}
 
 export const initSky = (
   kind: WeatherKind,
@@ -504,6 +648,7 @@ export const initSky = (
           isFar,
         }
       })
+      if (kind === 'storm') spawnWind(parts, isHeavy, w, h, rnd)
       break
     }
     case 'fog':
@@ -553,16 +698,33 @@ const restingMost = (w: number) => Math.round(w * 1.2)
  * One frame on: flakes and drops fall, land on what the scene drew, and start
  * again on top. A drop that lands leaves a splash for two frames; a flake
  * rests where it landed (on a head, a lid, a stack) and melts a little later.
+ * `ground` and `keepOut` place the twister, as drawSky's `ground` does.
  */
-export const stepSky = (sky: Sky, scene: Canvas, t: number, rnd: () => number = Math.random): Sky => {
+export const stepSky = (
+  sky: Sky,
+  scene: Canvas,
+  t: number,
+  rnd: () => number = Math.random,
+  ground = scene.h,
+  keepOut: readonly Span[] = [],
+): Sky => {
   const { w, h } = sky
   const isFalling = sky.kind === 'snow' || sky.kind === 'rain' || sky.kind === 'storm'
   const parts: Particle[] = []
   const marks: Particle[] = []
   let resting = sky.parts.filter(p => p.ch === 'P').length
+  const gust = sky.kind === 'storm' ? gustOf(t) : 0
   for (const p of sky.parts) {
     if (p.ch === 'S' || p.ch === 'P') {
       if (p.ph > 1) parts.push({ ...p, ph: p.ph - 1 })
+      continue
+    }
+    if (p.ch === 'T') {
+      parts.push(stepTwister(p, scene, Math.min(h, ground), keepOut, rnd))
+      continue
+    }
+    if (p.ch === 'W' || p.ch === 'L') {
+      parts.push(blow(p, w, h, gust, t, rnd))
       continue
     }
     if (!isFalling) {
@@ -572,7 +734,7 @@ export const stepSky = (sky: Sky, scene: Canvas, t: number, rnd: () => number = 
       continue
     }
     const drift = sky.kind === 'snow' ? Math.sin(t * 0.12 + p.ph) * 0.12 : 0
-    let x = p.x + p.vx + drift
+    let x = p.x + p.vx * (1 + gust * 1.5) + drift
     const y = p.y + p.vy
     if (x < 0) x += w
     if (x >= w) x -= w
@@ -615,8 +777,12 @@ const BOLT = [' /', '/_', ' /', '/ ']
 /** A bolt reaches about halfway down: longer in a taller sky. */
 const boltLength = (h: number) => Math.max(4, Math.min(30, Math.floor(h / 2)))
 
-/** Paints the sky into the blank cells the scene left. */
-export const drawSky = (c: Canvas, sky: Sky, t: number, isNight: boolean) => {
+/**
+ * Paints the sky into the blank cells the scene left. `ground` is the row a
+ * grounded twister stands on: the tall sky passes the top of the prompt's
+ * rows, since the prompt hides the screen's last rows and would cut its foot off.
+ */
+export const drawSky = (c: Canvas, sky: Sky, t: number, isNight: boolean, ground = c.h) => {
   const isMini = c.h <= 4
   if (sky.kind === 'clear' || sky.kind === 'cloudy') {
     if (sky.kind === 'clear' && !isMini) {
@@ -637,10 +803,21 @@ export const drawSky = (c: Canvas, sky: Sky, t: number, isNight: boolean) => {
       }
     }
   }
+  const isGusting = sky.kind === 'storm' && gustOf(t) > 0.45
+  // The twister goes first, so rain and wind cross in front of it.
+  if (!isMini) for (const p of sky.parts) if (p.ch === 'T' && p.vy > 0) drawTwister(c, Math.floor(p.x), t, p.y, p.vy, Math.min(c.h, ground))
   for (const p of sky.parts) {
     const x = Math.floor(p.x)
     const y = Math.floor(p.y)
-    if (p.ch === 'S') {
+    if (p.ch === 'T') continue
+    if (p.ch === 'W') {
+      // Streaks show only while the wind blows, longer in a gust.
+      const gust = gustOf(t)
+      const length = Math.round(p.ph * (0.4 + gust))
+      if (gust > 0.1) for (let i = 0; i < length; i++) put(c, x + i, y, i % 3 === 2 ? '~' : '-', 2, true)
+    } else if (p.ch === 'L') {
+      put(c, x, y, cyc(DEBRIS, Math.floor(t / 2 + p.ph)), 1, true)
+    } else if (p.ch === 'S') {
       put(c, x, y, p.ph > 1 ? ',' : '.', 2, true)
     } else if (p.ch === 'P') {
       put(c, x, y, p.ph > 6 ? '.' : ',', p.ph > 6 ? 1 : 2, true)
@@ -654,8 +831,11 @@ export const drawSky = (c: Canvas, sky: Sky, t: number, isNight: boolean) => {
       }
     } else {
       put(c, x, y, p.ch, p.isFar ? 2 : 1, true)
-      // A near drop leaves a streak behind it.
-      if (p.ch === '/' && !p.isFar) put(c, x + 1, y - 1, '/', 2, true)
+      // A near drop leaves a streak behind it; in a gust it is blown flat.
+      if (p.ch === '/' && !p.isFar) {
+        if (isGusting) put(c, x + 1, y, '_', 2, true)
+        else put(c, x + 1, y - 1, '/', 2, true)
+      }
     }
   }
   if (sky.flash > 0) {

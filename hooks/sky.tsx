@@ -9,10 +9,10 @@
 import type { ClientModule } from 'claude-code'
 
 import type { SkyArea, WeatherKind } from '../types'
-import { canvas, drawSky, initSky, mask, stepSky, toRuns, type Canvas, type Sky } from './art'
+import { canvas, drawSky, initSky, mask, stepSky, toRuns, type Canvas, type Sky, type Span } from './art'
 import { blit, composePet, composeWalker, type PetProps } from './pet'
 import { packedness } from './roam'
-import { startWander, stepWander, wanderHome, type Wander } from './wander'
+import { PROMPT_ROWS, startWander, stepWander, wanderHome, type Wander } from './wander'
 
 export type SkyProps = {
   weather: WeatherKind
@@ -29,7 +29,12 @@ export type SkyProps = {
   isWorking?: boolean
   /** Rows kept clear at the bottom of the screen, for the prompt and what stacks on it. */
   bottom?: number
+  /** Columns of this region a corner float covers (the desk, chip or strip): no twister there. */
+  keepOut?: Span[]
 }
+
+/** Where a twister stands: on the prompt's top, since the prompt hides the last rows. */
+const groundOf = (p: SkyProps, rows: number) => rows - (p.bottom ?? PROMPT_ROWS)
 
 type State = { t: number; sky: Sky; wander: Wander | null; petT: number; pings: number; moodT: number; mood: string }
 
@@ -63,6 +68,21 @@ const drawPet = (c: Canvas, pet: PetProps, s: State, w: Wander) => {
 const sceneOf = (p: SkyProps, s: State, cols: number, rows: number) => {
   const c = canvas(cols, rows)
   if (p.pet && s.wander) drawPet(c, p.pet, s, s.wander)
+  return c
+}
+
+/**
+ * A column of sky over the pet's home, the screen's full height: the rest is
+ * masked. It never moves. The step masks it too, so a twister looks for its
+ * spot inside the column, where it shows, not across the hidden window.
+ */
+const maskColumn = (c: Canvas, p: SkyProps, cols: number, rows: number) => {
+  if ((p.area ?? 'window') !== 'column' || !p.pet) return c
+  const x = wanderHome(cols, rows, p.pet.cols, p.pet.rows, p.bottom).x
+  mask(c, [
+    { x: 0, y: 0, columns: x, rows },
+    { x: x + p.pet.cols, y: 0, columns: cols, rows },
+  ])
   return c
 }
 
@@ -100,7 +120,7 @@ const TallSky: ClientModule<SkyProps, State> = (props, surface) => {
       const mood = p.pet?.mood ?? ''
       const base = { ...s, t, wander, mood, moodT: mood === s.mood ? s.moodT : t }
       const isNew = s.sky.kind !== p.weather || s.sky.isHeavy !== p.isHeavy || s.sky.w !== w || s.sky.h !== h
-      const moved = { ...base, sky: isNew ? freshSky(p, w, h) : stepSky(s.sky, sceneOf(p, base, w, h), t) }
+      const moved = { ...base, sky: isNew ? freshSky(p, w, h) : stepSky(s.sky, maskColumn(sceneOf(p, base, w, h), p, w, h), t, Math.random, groundOf(p, h), p.keepOut) }
       latest.set(surface, { props: p, state: moved })
       surface.setState(moved)
     })
@@ -115,15 +135,8 @@ const TallSky: ClientModule<SkyProps, State> = (props, surface) => {
   const c = sceneOf(props, state, cols, rows)
   const area = props.area ?? 'window'
   if (area !== 'off' && state.sky.w === cols && state.sky.h === rows) {
-    // A column of sky over the pet's home, the screen's full height. It never moves.
-    if (area === 'column' && props.pet) {
-      const x = wanderHome(cols, rows, props.pet.cols, props.pet.rows, props.bottom).x
-      mask(c, [
-        { x: 0, y: 0, columns: x, rows },
-        { x: x + props.pet.cols, y: 0, columns: cols, rows },
-      ])
-    }
-    drawSky(c, state.sky, state.t, props.isNight)
+    maskColumn(c, props, cols, rows)
+    drawSky(c, state.sky, state.t, props.isNight, groundOf(props, rows))
   }
 
   return (
