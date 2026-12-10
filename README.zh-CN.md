@@ -95,7 +95,7 @@ claude plugin install dagong-meow --marketplace i77goddess/dagong-meow
 - `skyArea`：高处天气画在哪里，column / window / off
 - `roam`：被文字挡住时是否自动搬家（默认开）
 - `petPlace`：宠物住在哪：`corner` 浮窗（默认）/ `screen` 整屏闲逛
-- `screenBottom`：整屏模式下宠物在窗口底部之上留出的行数（6～14，默认 8）。回到右下角时，办公桌应该正好在那行用量统计的上面：桌子被用量统计压住就调大 1，中间有空行就调小
+- `screenBottom`：整屏模式下宠物在窗口底部之上留出的行数（6～14，默认 8）。回到右下角时，办公桌应该正好在那行用量统计的上面：桌子被用量统计压住就调大 1，中间有空行就调小。两种模式下，雷暴的龙卷风都落在这些行的上方
 - `location`：wttr.in 的城市名，例如 `Beijing`；留空则由 wttr.in 按 IP 估算
 - `weather`：`auto` 跟随实时天气，或固定一种
 - `widget`：是否显示角落里的宠物

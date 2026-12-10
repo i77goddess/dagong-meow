@@ -141,6 +141,8 @@ Once it is installed, the pet appears in the terminal's fullscreen layout, in th
 - `screenBottom`: in screen mode, how many rows the pet keeps above the window's bottom edge (6–14, default 8). When it is home in the bottom-right corner, its desk should sit right above the usage row:
   - If the usage row covers the desk, raise it by 1.
   - If there's an empty row between them, lower it by 1.
+
+  In either place, a storm's twister touches down on the row above them.
 - `location`: a city name for wttr.in, such as `Beijing`. Leave it empty to let wttr.in guess from your IP.
 - `weather`: `auto` follows live weather, or pick one to fix it.
 - `widget`: whether to show the pet in the corner.

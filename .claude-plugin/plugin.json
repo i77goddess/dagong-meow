@@ -1,6 +1,6 @@
 {
   "name": "dagong-meow",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A tiny monochrome desk pet in the corner above the prompt: it works between two growing paper stacks under the real weather, acting out what Claude is doing.",
   "license": "MIT",
   "types": "./types/index.d.ts",
@@ -91,8 +91,8 @@
     },
     "screenBottom": {
       "type": "string",
-      "title": "Rows kept clear at the bottom (screen)",
-      "description": "With petPlace screen: how many rows at the bottom of the window the pet stays above. At home its desk should stand just above the corner's row of meters: if that row hides the desk, raise it by one; if there is a gap between them, lower it.",
+      "title": "Rows kept clear at the bottom",
+      "description": "How many rows at the bottom of the window the prompt takes. With petPlace screen the pet stays above them: at home its desk should stand just above the corner's row of meters; if that row hides the desk, raise it by one; if there is a gap between them, lower it. In either place, a storm's twister stands on them.",
       "default": "8",
       "options": [
         "6",
