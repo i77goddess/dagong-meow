@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { canvas, composeScene, drawSky, gustOf, initSky, mask, put, seeded, skyOfCode, stepSky, type SceneProps } from './art'
+import { SHEETS_5, SHEETS_7, canvas, composeScene, drawSky, gustOf, initSky, mask, put, seeded, sheetOf, skyOfCode, stepSky, type SceneProps } from './art'
 import { composePet, composeWalker, type PetProps } from './pet'
 import { PROMPT_ROWS, startWander, stepWander, wanderHome } from './wander'
 import { PACK_FRAMES, homeOf, startRoam, stepRoam, type Roam, type Shape } from './roam'
@@ -442,6 +442,20 @@ test('a twister stands clear of the desk, a kept-out float and a walking pet', (
   // It stood, at more than one spot across the sky and up and down it.
   expect(spots.size).toBeGreaterThan(3)
   expect(new Set([...spots].map(s => s.split(',')[1])).size).toBeGreaterThan(1)
+})
+
+test('a paper stack stands on a full sheet, its short sheets scattered, not every other row', () => {
+  const isFull = (s: string) => !s.startsWith(' ') && !s.endsWith(' ')
+  // The desk's two stacks: seed 7 on the left, 13 on the right.
+  for (const seed of [7, 13]) {
+    for (const sheets of [SHEETS_7, SHEETS_5]) {
+      const pile = Array.from({ length: 16 }, (_, i) => sheetOf(sheets, i, seed))
+      expect(isFull(pile[0]!)).toBe(true)
+      expect(pile.some(s => !isFull(s))).toBe(true)
+      const turns = pile.slice(1).map(s => (isFull(s) ? 'W' : 'n')).join('')
+      expect(turns).not.toMatch(/^(Wn)+W?$|^(nW)+n?$/)
+    }
+  }
 })
 
 test('in a column of sky, a twister comes down inside the column, over the strip', () => {

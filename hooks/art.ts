@@ -275,8 +275,20 @@ const drawPerson = (c: Canvas, px: number, py: number, mood: Mood, t: number) =>
 
 // ------------------------------------------------------------- the paper
 
-const SHEETS_7 = ['[_____]', ' [____]', '|=====|', '[____] ', ' |___| ', '[=====]', '|_____|']
-const SHEETS_5 = ['[___]', '|===|', ' [__]', '[__] ', '|___|']
+// Some sheets are a column short and pushed in, so a stack looks piled by hand.
+export const SHEETS_7 = ['[_____]', ' [____]', '|=====|', '[____] ', ' |___| ', '[=====]', '|_____|']
+export const SHEETS_5 = ['[___]', '|===|', ' [__]', '[__] ', '|___|']
+
+/**
+ * The sheet on row i of a stack. The bottom one is full width, so the stack
+ * stands square on the desk. The row is hashed twice: once, rows i*31 apart
+ * fell into a two-row cycle, short and full in turn.
+ */
+export const sheetOf = (sheets: readonly string[], i: number, seed: number) => {
+  const pick = hash(hash(i * 31 + seed) ^ Math.imul(seed, 0x45d9f3b))
+  const choices = i === 0 ? sheets.filter(s => !s.startsWith(' ') && !s.endsWith(' ')) : sheets
+  return cyc(choices, pick)
+}
 
 const drawStack = (
   c: Canvas,
@@ -291,7 +303,7 @@ const drawStack = (
   const sheets = width === 7 ? SHEETS_7 : SHEETS_5
   for (let i = 0; i < height; i++) {
     const lean = i >= height - 3 ? sway : 0
-    put(c, x + lean, bottom - i, cyc(sheets, hash(i * 31 + seed)))
+    put(c, x + lean, bottom - i, sheetOf(sheets, i, seed))
   }
   const cap = isSnowy
     ? width === 7
