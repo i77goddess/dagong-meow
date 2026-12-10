@@ -3,7 +3,7 @@
 // `Client` in scene.tsx animates it.
 
 import type { Mood, Species, WeatherKind } from '../types'
-import { canvas, cyc, hash, put, type Canvas } from './art'
+import { SHEETS_5, canvas, cyc, hash, put, sheetOf, type Canvas } from './art'
 
 export type PetProps = {
   mode: 'pet'
@@ -198,10 +198,10 @@ export const composePet = (p: PetProps, a: PetAnim, w: number, h: number): Canva
   // Paper: left for the context window, right for the turns.
   const most = Math.max(1, Math.min(8, h - 5))
   const tall = (f: number) => Math.max(1, Math.min(most, Math.round(f * most)))
-  const sheets = ['[___]', '|===|', ' [__]', '[__] ', '|___|']
+  // The pane's sheets and picker: on a full sheet, short ones scattered.
   const stack = (x: number, n: number, seed: number) => {
     const sway = n >= most && Math.floor(t / 7) % 4 === 1 ? 1 : 0
-    for (let i = 0; i < n; i++) put(c, x + (i >= n - 2 ? sway : 0), lidBot - i, cyc(sheets, hash(i * 31 + seed)))
+    for (let i = 0; i < n; i++) put(c, x + (i >= n - 2 ? sway : 0), lidBot - i, sheetOf(SHEETS_5, i, seed))
     put(c, x + sway, lidBot - n, p.weather === 'snow' ? '.~~~.' : ' ___ ')
   }
   // Packing: the stacks go into the bag first, then the laptop and the mug.

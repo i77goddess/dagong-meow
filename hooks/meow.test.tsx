@@ -458,6 +458,17 @@ test('a paper stack stands on a full sheet, its short sheets scattered, not ever
   }
 })
 
+test('the corner desk stacks its paper the same way: each stack on a full sheet', () => {
+  const p: PetProps = { mode: 'pet', species: 'cat', mood: 'code', weather: 'clear', isHeavy: false, isNight: false, left: 1, right: 1, ctx: 50, turns: 9, fiveHour: null, week: null, isWide: false, isRoaming: true, cols: 30, rows: 11 }
+  const [w, h] = [30, 11]
+  const c = composePet(p, { t: 0, left: 1, right: 1, moodT: 0, petT: 0 }, w, h)
+  // The stacks stand on the row above the desk's edge: the left at column 0, the right 5 in from the edge.
+  const row = c.ch.slice((h - 3) * w, (h - 2) * w).join('')
+  for (const sheet of [row.slice(0, 5), row.slice(w - 5)]) {
+    expect(sheet.startsWith(' ') || sheet.endsWith(' ')).toBe(false)
+  }
+})
+
 test('in a column of sky, a twister comes down inside the column, over the strip', () => {
   // petPlace screen, skyArea column: a 160x48 sky shown only in the 30 columns over the pet's home.
   const [w, h, ground, home] = [160, 48, 40, 128]
