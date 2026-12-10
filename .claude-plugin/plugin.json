@@ -1,6 +1,6 @@
 {
   "name": "dagong-meow",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "A tiny monochrome desk pet in the corner above the prompt: it works between two growing paper stacks under the real weather, acting out what Claude is doing.",
   "license": "MIT",
   "types": "./types/index.d.ts",
