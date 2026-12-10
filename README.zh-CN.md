@@ -86,7 +86,7 @@ claude plugin install dagong-meow --marketplace i77goddess/dagong-meow
 - `/meow wide` 天气铺满整个终端，`/meow narrow` 收回宠物上方
 - `/meow hide` 收起成小标签，`/meow show` 展开（也能找回已关闭的），`/meow close` 关闭
 - `/meow size` 查看角落实际画了多大、输入框上方还有多少空间
-- `/meow pane` 打开大窗格版（完整的办公场景）
+- `/meow pane` 打开大窗格版：和右下角一样的办公桌居中立在窗格底部，上方是天空，桌下一行显示用量；点一下可以摸摸宠物
 
 ## 设置（`/config` 里的插件选项）
 

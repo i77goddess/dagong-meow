@@ -129,7 +129,7 @@ Once it is installed, the pet appears in the terminal's fullscreen layout, in th
 - `/meow wide` spreads the weather over the whole terminal. `/meow narrow` brings it back above the pet.
 - `/meow hide` folds the pet into a tag, and `/meow show` opens it again (and brings it back if closed). `/meow close` closes it.
 - `/meow size` shows how large the corner was actually drawn and how much room there is above the prompt.
-- `/meow pane` opens the large pane version: the full office scene.
+- `/meow pane` opens the large pane version: the corner's desk, centred under a pane of sky, with the usage meters beneath it. Click it to pet the pet.
 
 ## Settings (plugin options in `/config`)
 

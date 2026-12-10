@@ -3,19 +3,19 @@
 // to the hooks module. The hooks module only hands it new props (the mood,
 // the weather, how tall the stacks should be).
 //
-// Two drawings share it: the pet in the corner above the prompt
-// (`mode: 'pet'`), and the full desk of the /meow pane (`full`, `mini`).
-// The pet's region may be larger than its desk: the room it moves house in
-// when text covers it (roam.ts).
+// Three drawings share it: the pet in the corner above the prompt
+// (`mode: 'pet'`), the same desk centred in the /meow pane (`pane`), and the
+// pane's glance-sized widget (`mini`). The pet's region may be larger than
+// its desk: the room it moves house in when text covers it (roam.ts).
 
 import type { ClientModule, ClientSurface } from 'claude-code'
 
 import type { Mood } from '../types'
 import { canvas, composeScene, drawSky, initSky, mask, stepSky, toRuns, type Canvas, type SceneProps, type Sky } from './art'
-import { blit, buttonAt, composePet, composeWalker, type PetProps } from './pet'
+import { blit, buttonAt, composePane, composePet, composeWalker, paneGround, type PaneProps, type PetProps } from './pet'
 import { homeOf, packedness, startRoam, stepRoam, type Roam } from './roam'
 
-type Props = SceneProps | PetProps
+type Props = SceneProps | PetProps | PaneProps
 
 type State = {
   t: number
@@ -73,6 +73,7 @@ const SAY_PACK = 'packing up!'
 const SAY_UNPACK = 'ahh, roomy!'
 
 const draw = (p: Props, s: State, size: Size, left: number, right: number): Canvas => {
+  if (p.mode === 'pane') return composePane(p, { t: s.t, left, right, moodT: s.moodT, petT: s.petT }, size.cols, size.rows)
   if (p.mode !== 'pet') return composeScene(p, s.t, left, right, size.cols, size.rows)
   const { roam } = s
   const region = canvas(size.cols, size.rows)
@@ -104,8 +105,7 @@ const next = (s: State, p: Props, size: Size, beneath: ClientSurface<State>['ben
   return { ...base, sky: stepSky(s.sky, draw(p, base, size, left, right), t, Math.random, groundOf(p, size)) }
 }
 
-/** The pane's desk stands on a floor line along its last row: a twister stands on it too. */
-const groundOf = (p: Props, size: Size) => (p.mode === 'full' ? size.rows - 1 : size.rows)
+const groundOf = (p: Props, size: Size) => (p.mode === 'pane' ? paneGround(size.rows) : size.rows)
 
 const Scene: ClientModule<Props, State> = (props, surface) => {
   const { Box, Text } = surface.elements
@@ -142,9 +142,17 @@ const Scene: ClientModule<Props, State> = (props, surface) => {
       }
     })
     // On the desk: a button folds, spreads the sky or closes; anywhere else pets it.
+    // In the pane, which has no buttons, a click anywhere pets it.
     surface.onPointer(event => {
       const now = latest.get(surface)
-      if (!now || event.type !== 'down' || now.props.mode !== 'pet') return
+      if (!now || event.type !== 'down') return
+      if (now.props.mode === 'pane') {
+        const petted = { ...now.state, petT: Math.max(1, now.state.t) }
+        latest.set(surface, { props: now.props, state: petted })
+        surface.setState(petted)
+        return
+      }
+      if (now.props.mode !== 'pet') return
       const { roam } = now.state
       if (roam.phase !== 'sit') return
       const at = sizeOf(now.props, surface)

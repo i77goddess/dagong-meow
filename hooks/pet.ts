@@ -1,9 +1,9 @@
 // The desk pet: a small creature at a laptop between two paper stacks, drawn
-// into the lower-right corner above the prompt. Pure, like art.ts: the
-// `Client` in scene.tsx animates it.
+// into the lower-right corner above the prompt, and in the /meow pane. Pure,
+// like art.ts: the `Client` in scene.tsx animates it.
 
 import type { Mood, Species, WeatherKind } from '../types'
-import { SHEETS_5, canvas, cyc, hash, put, sheetOf, type Canvas } from './art'
+import { SHEETS_5, canvas, cyc, drawSky, hash, initSky, put, seeded, sheetOf, toRuns, type Canvas, type Run } from './art'
 
 export type PetProps = {
   mode: 'pet'
@@ -30,7 +30,15 @@ export type PetProps = {
   /** The room the desk moves in, the Client's own size; absent, the desk's. */
   roomCols?: number
   roomRows?: number
+  /** In the /meow pane: the bottom row has the meters alone, as the buttons work the corner's pet. */
+  isPane?: true
 }
+
+/** The /meow pane: the corner's desk, centred at the bottom of a wider sky. */
+export type PaneProps = Omit<PetProps, 'mode' | 'isPane' | 'roomCols' | 'roomRows'> & { mode: 'pane' }
+
+/** The pane's desk: the corner's own size, so the two look alike. */
+export const PANE_DESK = { cols: 36, rows: 11 } as const
 
 /** The folded pet: one small chip in the corner, clicked to unfold. */
 export type ChipProps = {
@@ -55,7 +63,7 @@ export const hudOf = (p: PetProps, w: number) => {
   const pc = (n: number | null) => (n === null ? '--' : `${Math.round(n)}%`)
   const wide = [`ctx ${pc(p.ctx)}`, `5h ${pc(p.fiveHour)}`, `wk ${pc(p.week)}`].join(' ')
   const tight = [`c${pc(p.ctx)}`, `5h${pc(p.fiveHour)}`, `w${pc(p.week)}`].join(' ')
-  const room = w - BUTTONS.length - 1
+  const room = p.isPane ? w : w - BUTTONS.length - 1
   const meters = wide.length <= room ? wide : tight.length <= room ? tight : tight.slice(0, Math.max(0, room))
   const at = w - BUTTONS.length
   return { meters, at, sky: [at, at + 1] as const, hide: [at + 2, at + 4] as const, close: [at + 5, at + 6] as const }
@@ -71,6 +79,7 @@ export const drawHud = (c: Canvas, p: PetProps, w: number, row: number) => {
     put(c, x, row, word, n && Number(n[1]) >= 80 ? 3 : 2)
     x += word.length + 1
   }
+  if (p.isPane) return
   put(c, hud.at, row, BUTTONS, 2)
   put(c, hud.at + 1, row, p.isWide ? 'v' : '^', 3)
   put(c, hud.at + 3, row, '-', 3)
@@ -86,7 +95,7 @@ export const composeStrip = (p: PetProps, w: number): Canvas => {
 
 /** Which button, if any, a click on the pet's region landed on. */
 export const buttonAt = (p: PetProps, w: number, h: number, x: number, y: number): 'sky' | 'hide' | 'close' | null => {
-  if (y !== h - 1) return null
+  if (y !== h - 1 || p.isPane) return null
   const hud = hudOf(p, w)
   if (x >= hud.sky[0] && x <= hud.sky[1]) return 'sky'
   if (x >= hud.hide[0] && x <= hud.hide[1]) return 'hide'
@@ -392,6 +401,29 @@ export const blit = (to: Canvas, from: Canvas, x: number, y: number, rows = from
       to.st[yy * to.w + xx] = st
     }
   }
+}
+
+/**
+ * The /meow pane: the corner's desk at the corner's size, centred at the
+ * bottom, with the meters alone on its bottom row; the rest is sky.
+ */
+export const composePane = (p: PaneProps, a: PetAnim, w: number, h: number): Canvas => {
+  const c = canvas(w, h)
+  const dw = Math.min(w, PANE_DESK.cols)
+  const dh = Math.min(h, PANE_DESK.rows)
+  const desk = composePet({ ...p, mode: 'pet', isPane: true, cols: dw, rows: dh }, a, dw, dh)
+  blit(c, desk, Math.floor((w - dw) / 2), h - dh)
+  return c
+}
+
+/** A pane's twister stands level with the desk's edge, on the meters' row. */
+export const paneGround = (h: number) => h - 1
+
+/** One still frame of the pane, for surfaces that draw no `Client`. */
+export const paneStillFrame = (p: PaneProps, w: number, h: number): Run[][] => {
+  const c = composePane(p, { t: 0, left: p.left, right: p.right, moodT: 0, petT: 0 }, w, h)
+  drawSky(c, initSky(p.weather, p.isHeavy, w, h, seeded(w * 131 + h)), 0, p.isNight, paneGround(h))
+  return toRuns(c)
 }
 
 const WALK_LINES = ['on my way!', 'too crowded', 'moving out~', 'excuse me!']

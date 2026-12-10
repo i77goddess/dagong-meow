@@ -1,8 +1,8 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { SHEETS_5, SHEETS_7, canvas, composeScene, drawSky, gustOf, initSky, mask, put, seeded, sheetOf, skyOfCode, stepSky, type SceneProps } from './art'
-import { composePet, composeWalker, type PetProps } from './pet'
+import { SHEETS_5, canvas, composeScene, drawSky, gustOf, initSky, mask, put, seeded, sheetOf, skyOfCode, stepSky, type SceneProps } from './art'
+import { composePane, composePet, composeWalker, paneGround, type PaneProps, type PetProps } from './pet'
 import { PROMPT_ROWS, startWander, stepWander, wanderHome } from './wander'
 import { PACK_FRAMES, homeOf, startRoam, stepRoam, type Roam, type Shape } from './roam'
 
@@ -19,6 +19,26 @@ const PANE = {
     view: {},
   },
 } as const
+
+/** The /meow pane's props, but for what a test sets. */
+const PANE_PET: PaneProps = {
+  mode: 'pane',
+  species: 'cat',
+  mood: 'coffee',
+  weather: 'clear',
+  isHeavy: false,
+  isNight: false,
+  left: 0.5,
+  right: 0.5,
+  ctx: 25,
+  turns: 3,
+  fiveHour: null,
+  week: null,
+  isWide: false,
+  isRoaming: false,
+  cols: 44,
+  rows: 24,
+}
 
 const WTTR = JSON.stringify({
   current_condition: [{ weatherCode: '338', temp_C: '-4', localObsDateTime: '2026-12-08 09:15 PM' }],
@@ -53,19 +73,25 @@ const engine = (on: On, { toolIsError = false, ctxPercent = () => 25, fiveHourRe
   return clock
 }
 
-test('the pane draws the animated scene where a Client can run, a still frame elsewhere', async ($, on) => {
+test("the pane draws the corner pet's desk, animated where a Client can run, a still frame elsewhere", async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await ui.find({ type: 'Client', key: 'desk' })).toBeDefined()
+    const desk = await ui.find({ type: 'Client', key: 'desk' })
+    expect(desk?.props).toMatchObject({ props: { mode: 'pane', species: 'cat' } })
     await ui.advance(2_000)
+    // The cat at its laptop, the meters under the desk, and no corner buttons.
+    expect(await ui.find({ type: 'Text', text: /\/\\_\/\\/, in: 'desk' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /ctx 25%/, in: 'desk' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /\[\^\|-\|x\]/, in: 'desk' })).toBeUndefined()
     await ui.unmount()
   }
   for (const surface of ['vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await ui.find({ type: 'Text', text: /turns/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /\/\\_\/\\/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /═══/ })).toBeDefined()
     await ui.unmount()
   }
@@ -448,13 +474,11 @@ test('a paper stack stands on a full sheet, its short sheets scattered, not ever
   const isFull = (s: string) => !s.startsWith(' ') && !s.endsWith(' ')
   // The desk's two stacks: seed 7 on the left, 13 on the right.
   for (const seed of [7, 13]) {
-    for (const sheets of [SHEETS_7, SHEETS_5]) {
-      const pile = Array.from({ length: 16 }, (_, i) => sheetOf(sheets, i, seed))
-      expect(isFull(pile[0]!)).toBe(true)
-      expect(pile.some(s => !isFull(s))).toBe(true)
-      const turns = pile.slice(1).map(s => (isFull(s) ? 'W' : 'n')).join('')
-      expect(turns).not.toMatch(/^(Wn)+W?$|^(nW)+n?$/)
-    }
+    const pile = Array.from({ length: 16 }, (_, i) => sheetOf(SHEETS_5, i, seed))
+    expect(isFull(pile[0]!)).toBe(true)
+    expect(pile.some(s => !isFull(s))).toBe(true)
+    const turns = pile.slice(1).map(s => (isFull(s) ? 'W' : 'n')).join('')
+    expect(turns).not.toMatch(/^(Wn)+W?$|^(nW)+n?$/)
   }
 })
 
@@ -496,18 +520,18 @@ test('in a column of sky, a twister comes down inside the column, over the strip
   expect(isInside).toBe(true)
 })
 
-test('the /meow pane gets a twister too, beside its desk and on its floor', () => {
+test('the /meow pane gets a twister too, beside its desk and level with it', () => {
   // The pane outside the fullscreen layout: as wide as the terminal, 16 rows inline.
   for (const w of [60, 80, 120]) {
     const h = 16
-    const p: SceneProps = { mode: 'full', mood: 'code', weather: 'storm', isHeavy: false, isNight: false, left: 0.5, right: 0.5, cols: w, rows: h }
+    const p: PaneProps = { ...PANE_PET, mood: 'code', weather: 'storm', cols: w, rows: h }
     const rnd = seeded(w)
     let sky = initSky('storm', false, w, h, rnd)
     let stood = 0
     let isClear = true
     for (let t = 0; t < 800; t++) {
-      const desk = composeScene(p, t, 0.5, 0.5, w, h)
-      sky = stepSky(sky, desk, t, rnd, h - 1)
+      const desk = composePane(p, { t, left: 0.5, right: 0.5, moodT: 0, petT: 0 }, w, h)
+      sky = stepSky(sky, desk, t, rnd, paneGround(h))
       const twister = sky.parts.find(q => q.ch === 'T' && q.vy > 0)
       if (!twister) continue
       stood += 1
@@ -605,25 +629,41 @@ test('wttr.in codes fold into the six skies', () => {
   expect(skyOfCode(389)).toEqual({ kind: 'storm', isHeavy: true })
 })
 
-for (const [mode, w, h] of [['full', 44, 24], ['full', 24, 12], ['mini', 16, 3]] as const) test(`every mood and sky draws inside a ${mode} ${w}x${h} box`, () => {
+for (const [mode, w, h] of [['pane', 44, 24], ['pane', 24, 12], ['pane', 100, 30], ['mini', 16, 3]] as const) test(`every mood and sky draws inside a ${mode} ${w}x${h} box`, () => {
   const moods = ['coffee', 'think', 'code', 'read', 'error', 'ask', 'done', 'sleep'] as const
   const skies = ['clear', 'cloudy', 'fog', 'rain', 'snow', 'storm'] as const
   {
     for (const mood of moods) {
       for (const weather of skies) {
-        const p: SceneProps = { mode, mood, weather, isHeavy: true, isNight: true, left: 1, right: 0.5, cols: w, rows: h }
         const rnd = seeded(3)
         let sky = initSky(weather, true, w, h, rnd)
         for (let t = 0; t < 60; t++) {
-          const c = composeScene(p, t, 1, 0.5, w, h)
-          sky = stepSky(sky, c, t, rnd)
-          drawSky(c, sky, t, true)
+          const c =
+            mode === 'pane'
+              ? composePane({ ...PANE_PET, mood, weather, isHeavy: true, isNight: true, left: 1, cols: w, rows: h }, { t, left: 1, right: 0.5, moodT: 0, petT: 0 }, w, h)
+              : composeScene({ mode, mood, weather, isHeavy: true, isNight: true, left: 1, right: 0.5, cols: w, rows: h }, t, 1, 0.5, w, h)
+          const ground = mode === 'pane' ? paneGround(h) : h
+          sky = stepSky(sky, c, t, rnd, ground)
+          drawSky(c, sky, t, true, ground)
           expect(c.ch.length).toBe(w * h)
           expect(c.ch.every(ch => ch.length === 1)).toBe(true)
         }
       }
     }
   }
+})
+
+test('the /meow pane centres the corner desk, at the corner size, meters alone on its last row', () => {
+  const [w, h] = [80, 30]
+  const c = composePane({ ...PANE_PET, cols: w, rows: h }, { t: 5, left: 0.5, right: 0.5, moodT: -100, petT: 0 }, w, h)
+  const row = (y: number) => c.ch.slice(y * w, (y + 1) * w).join('')
+  // The desk's edge: 36 columns, centred, on the row above the meters; the turns (3) on it under the right stack.
+  expect(row(h - 2)).toBe(' '.repeat(22) + '═'.repeat(33) + '3' + '═'.repeat(2) + ' '.repeat(22))
+  expect(row(h - 1).trim()).toBe('ctx 25% 5h -- wk --')
+  // The cat's head stands above the laptop, in the middle.
+  expect(row(h - 7)).toContain('/\\_/\\')
+  // Nothing above the desk's room: it is all sky.
+  expect(row(0).trim()).toBe('')
 })
 
 for (const [w, h] of [[26, 9], [22, 8], [36, 8], [30, 16], [36, 22], [30, 60]] as const) for (const species of ['cat', 'owl', 'robot', 'human'] as const) {

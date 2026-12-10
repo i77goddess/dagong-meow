@@ -90,193 +90,12 @@ export const seeded = (seed: number) => {
   }
 }
 
-// ---------------------------------------------------------------- the worker
-
-// 15 columns wide; its last row sits on the desk. Eyes at (6,2) and (8,2),
-// mouth at (7,3), the laptop's lid faces the worker, its back faces us.
-const BODY = [
-  '     .---.     ',
-  '    /$$$$$\\    ',
-  '    |$$$$$|    ',
-  '    \\$$$$$/    ',
-  "     '-.-'     ",
-  "   .-'$$$'-.   ",
-  '  /$┌─────┐$\\  ',
-  '  |$│$$*$$│$|  ',
-  '  m_│_____│_m  ',
-]
-export const BODY_W = 15
-export const BODY_H = BODY.length
-
+/** What flies off the keys while the widget's worker types. */
 const GLYPHS = '{}();<>/=+01*#'
-
-type Hand = 'down' | 'up' | 'gone'
-
-const drawPerson = (c: Canvas, px: number, py: number, mood: Mood, t: number) => {
-  BODY.forEach((row, i) => put(c, px, py + i, row))
-  const at = (x: number, y: number, ch: string, style = 1) => put(c, px + x, py + y, ch, style)
-  const off = (x: number, y: number) => erase(c, px + x, py + y)
-  const free = (x: number, y: number, ch: string, style = 1) =>
-    put(c, px + x, py + y, ch, style, true)
-
-  const hand = (side: 'L' | 'R', how: Hand) => {
-    const [arm, edge, pad] = side === 'L' ? [2, 3, 3] : [12, 11, 11]
-    if (how === 'down') return
-    if (how === 'up') {
-      at(arm, 7, 'm')
-      off(arm, 8)
-      off(pad, 8)
-      return
-    }
-    off(arm, 6)
-    off(arm, 7)
-    off(arm, 8)
-    off(edge, 6)
-    off(edge, 7)
-    off(pad, 8)
-  }
-
-  let eyes: [string, string] = ['o', 'o']
-  let shift = 0
-  let mouth = '-'
-  const isBlink = t % 47 < 2
-
-  switch (mood) {
-    case 'code': {
-      // Furious typing: the hands swap every frame, code flies off the keys.
-      mouth = '='
-      const phase = t % 2
-      hand('L', phase ? 'up' : 'down')
-      hand('R', phase ? 'down' : 'up')
-      for (let k = 0; k < 4; k++) {
-        const life = 8
-        const ph = (t + k * 2) % life
-        const gen = Math.floor((t + k * 2) / life)
-        const isRight = (k + gen) % 2 === 1
-        const x = isRight ? 12 + ((gen * 3 + k) % 3) : (gen * 5 + k) % 3
-        const y = 6 - Math.floor(ph / 2)
-        free(x, y, cyc([...GLYPHS], gen * 7 + k * 3), 2)
-      }
-      free(-1, 7, t % 2 ? '-' : '=', 2)
-      free(BODY_W, 7, t % 2 ? '=' : '-', 2)
-      break
-    }
-    case 'think': {
-      // Typing at a steady pace, a thought bubble filling with dots.
-      mouth = '~'
-      shift = 1
-      const phase = Math.floor(t / 3) % 2
-      hand('L', phase ? 'up' : 'down')
-      hand('R', phase ? 'down' : 'up')
-      const dots = Math.floor(t / 5) % 4
-      at(11, -1, 'o', 2)
-      at(12, -2, 'O', 2)
-      at(13, -3, `(${'. . .'.slice(0, dots * 2).padEnd(5, '$')})`)
-      break
-    }
-    case 'read': {
-      // Eyes run along the lines; now and then a few keys.
-      shift = cyc([-1, 0, 1, 0], Math.floor(t / 6))
-      const isTyping = t % 30 < 6
-      const phase = Math.floor(t / 2) % 2
-      hand('L', isTyping && phase ? 'up' : 'down')
-      hand('R', isTyping && !phase ? 'up' : 'down')
-      break
-    }
-    case 'error': {
-      // Sweat, a hand scratching the head, a "?!" above.
-      eyes = ['>', '<']
-      mouth = '~'
-      hand('R', 'gone')
-      for (let y = 2; y <= 4; y++) at(11, y, '|')
-      at(11, 5, '|')
-      if (Math.floor(t / 3) % 2) {
-        at(10, 0, 'm')
-        at(11, 1, '/')
-      } else {
-        at(11, 1, 'm')
-      }
-      const drop = Math.floor(t / 2) % 5
-      free(3, 1 + drop, drop < 3 ? "'" : ',', 1)
-      free(2, 1 + ((drop + 2) % 5), "'", 2)
-      if (t % 8 < 6) at(6, -1, Math.floor(t / 8) % 2 ? '!?' : '?!', 3)
-      break
-    }
-    case 'ask': {
-      // Hand up, waving; a question waits above.
-      mouth = 'o'
-      hand('R', 'gone')
-      for (let y = 2; y <= 4; y++) at(11, y, '|')
-      at(11, 5, '|')
-      if (Math.floor(t / 4) % 2) {
-        at(12, 1, '/')
-        at(13, 0, 'm')
-      } else {
-        at(11, 1, '|')
-        at(11, 0, 'm')
-      }
-      if (t % 12 < 9) at(5, -2, '( ? )', 3)
-      break
-    }
-    case 'done': {
-      // Both arms up.
-      eyes = ['^', '^']
-      mouth = 'v'
-      hand('L', 'gone')
-      hand('R', 'gone')
-      at(2, 4, '\\')
-      at(1, 3, '\\')
-      at(12, 4, '/')
-      at(13, 3, '/')
-      const sparkle = Math.floor(t / 3) % 2 ? '*' : '+'
-      free(0, 1, sparkle, 3)
-      free(14, 1, sparkle === '*' ? '+' : '*', 3)
-      free(2, -1, '.', 2)
-      free(12, -1, '.', 2)
-      break
-    }
-    case 'sleep': {
-      eyes = ['-', '-']
-      mouth = 'o'
-      const shown = Math.floor(t / 6) % 4
-      const zs: [number, number, string][] = [
-        [11, 0, 'z'],
-        [12, -1, 'z'],
-        [13, -2, 'Z'],
-      ]
-      zs.slice(0, shown).forEach(([x, y, z]) => free(x, y, z, 2))
-      break
-    }
-    case 'coffee': {
-      // The right hand brings the mug up; steam while it cools.
-      const isSip = t % 44 < 10
-      mouth = 'u'
-      if (isSip) eyes = ['-', '-']
-      hand('R', 'gone')
-      const mx = isSip ? 9 : 11
-      at(mx, 3, '[_]')
-      at(mx + 1, 4, '|')
-      at(11, 5, isSip ? "'" : '.')
-      if (!isSip) {
-        const f = Math.floor(t / 4) % 2
-        free(12, 2, f ? '(' : ')', 2)
-        free(12, 1, f ? ')' : '(', 2)
-      }
-      break
-    }
-  }
-
-  const isAwake = mood !== 'sleep' && mood !== 'done' && mood !== 'error'
-  if (isBlink && isAwake) eyes = ['-', '-']
-  at(6 + shift, 2, eyes[0])
-  at(8 + shift, 2, eyes[1])
-  if (!(mood === 'coffee' && t % 44 < 10)) at(7, 3, mouth)
-}
 
 // ------------------------------------------------------------- the paper
 
 // Some sheets are a column short and pushed in, so a stack looks piled by hand.
-export const SHEETS_7 = ['[_____]', ' [____]', '|=====|', '[____] ', ' |___| ', '[=====]', '|_____|']
 export const SHEETS_5 = ['[___]', '|===|', ' [__]', '[__] ', '|___|']
 
 /**
@@ -290,87 +109,15 @@ export const sheetOf = (sheets: readonly string[], i: number, seed: number) => {
   return cyc(choices, pick)
 }
 
-const drawStack = (
-  c: Canvas,
-  x: number,
-  bottom: number,
-  height: number,
-  width: 5 | 7,
-  seed: number,
-  sway: number,
-  isSnowy: boolean,
-) => {
-  const sheets = width === 7 ? SHEETS_7 : SHEETS_5
-  for (let i = 0; i < height; i++) {
-    const lean = i >= height - 3 ? sway : 0
-    put(c, x + lean, bottom - i, sheetOf(sheets, i, seed))
-  }
-  const cap = isSnowy
-    ? width === 7
-      ? '.~~~~~.'
-      : '.~~~.'
-    : width === 7
-      ? ' _____ '
-      : ' ___ '
-  put(c, x + sway, bottom - height, cap, 1)
-}
-
 // ------------------------------------------------------------- the scene
 
-/** The room, the desk, the stacks and the worker, without the weather. */
-export const composeScene = (
-  p: SceneProps,
-  t: number,
-  shownLeft: number,
-  shownRight: number,
-  w: number,
-  h: number,
-): Canvas => (p.mode === 'mini' ? composeMini(p, t, shownLeft, shownRight, w, h) : composeFull(p, t, shownLeft, shownRight, w, h))
+/**
+ * The /meow widget's 16 by 3 glance, without the weather: a worker between
+ * two stacks. Anywhere taller, the pane draws the corner's desk (pet.ts).
+ */
+export const composeScene = (p: SceneProps, t: number, shownLeft: number, shownRight: number, w: number, h: number): Canvas =>
+  composeMini(p, t, shownLeft, shownRight, w, h)
 
-const composeFull = (p: SceneProps, t: number, sl: number, sr: number, w: number, h: number) => {
-  const c = canvas(w, h)
-  const yD = h >= 12 ? h - 4 : h - 2
-  const deskW = Math.min(w, Math.max(Math.min(w - 2, 38), 20))
-  const deskX = Math.floor((w - deskW) / 2)
-  const sw: 5 | 7 = deskW >= 33 ? 7 : 5
-
-  // Floor and desk.
-  put(c, 0, h - 1, '─'.repeat(w), 2)
-  put(c, deskX, yD, '═'.repeat(deskW))
-  for (let y = yD + 1; y < h - 1; y++) {
-    put(c, deskX + 1, y, '║')
-    put(c, deskX + deskW - 2, y, '║')
-  }
-  if (yD + 1 < h - 1) {
-    put(c, deskX + 1, h - 1, '╨')
-    put(c, deskX + deskW - 2, h - 1, '╨')
-  }
-
-  // The stacks: left for the context window, right for the turns.
-  const most = Math.max(1, yD - 1)
-  const tall = (f: number) => Math.max(1, Math.min(most, Math.round(f * most)))
-  const hl = tall(sl)
-  const hr = tall(sr)
-  const swing = cyc([0, 0, 1, 1, 0, 0, -1, -1], Math.floor(t / 5))
-  const isSnowy = p.weather === 'snow'
-  drawStack(c, deskX + 1, yD - 1, hl, sw, 7, hl >= most * 0.6 ? swing : 0, isSnowy)
-  drawStack(c, deskX + deskW - 1 - sw, yD - 1, hr, sw, 13, hr >= most * 0.6 ? -swing : 0, isSnowy)
-
-  // The worker, then the mug they are not holding.
-  const px = Math.floor((w - BODY_W) / 2)
-  const py = yD - BODY_H
-  drawPerson(c, px, py, p.mood, t)
-  if (p.mood !== 'coffee') {
-    const mx = px + BODY_W - 1
-    if ([0, 1, 2].every(i => isFree(c, mx + i, yD - 1))) {
-      put(c, mx, yD - 1, '[_]')
-      put(c, mx + 1, yD - 2, cyc(['(', ')', ' '], Math.floor(t / 6)), 2, true)
-    }
-  }
-  return c
-}
-
-// 16 by 3: a glance of the same scene for the room beside the prompt.
 const composeMini = (p: SceneProps, t: number, sl: number, sr: number, w: number, h: number) => {
   const c = canvas(w, h)
   const base = h - 1

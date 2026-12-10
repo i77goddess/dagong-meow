@@ -3,7 +3,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { DeskPlace, DeskView, Mood, Shown, SkyArea, Species, Weather, WeatherKind } from '../types'
 import { MOOD_WORDS, WEATHER_KINDS, isWeatherKind, skyOfCode, stillFrame, type SceneProps, type Span } from './art'
-import { chipText, type ChipProps, type PetProps } from './pet'
+import { chipText, paneStillFrame, type ChipProps, type PaneProps, type PetProps } from './pet'
 import type { SkyProps } from './sky'
 
 const PANE = 'desk'
@@ -256,7 +256,7 @@ async function setShown($: $, to: Shown) {
   await $.store.set(CLOSED_KEY, to === 'off').catch(() => {})
 }
 
-async function caption($: $, p: SceneProps) {
+async function caption($: $, p: Pick<SceneProps, 'weather'>) {
   const v = await read($, view)
   const real = await read($, weather)
   const isReal = p.weather === real?.kind
@@ -490,7 +490,10 @@ export const register: Register = (on, options) => {
     const bodyRows = Math.max(6, e.props.scroll.bodyRows - 1)
     const isWidget = e.props.placement === 'widget'
     const rows = isWidget ? 3 : Math.min(bodyRows, e.props.placement === 'inline' ? 16 : 40)
-    const p = await sceneOf($, isWidget ? 'mini' : 'full', isWidget ? Math.min(cols, 16) : cols, rows)
+    // The corner's desk, centred under a pane of sky; a widget's 3 rows hold the mini desk alone.
+    const p: SceneProps | PaneProps = isWidget
+      ? await sceneOf($, 'mini', Math.min(cols, 16), rows)
+      : { ...(await petOf($, cols, rows)), mode: 'pane' }
     const words = await caption($, p)
 
     if (e.surface === 'terminal' || e.surface === 'desktop') {
@@ -510,7 +513,7 @@ export const register: Register = (on, options) => {
     const { Box, Text } = $.ui.resolve(e)
     return (
       <Box flexDirection="column">
-        {stillFrame(p, p.cols, p.rows).map(runs => (
+        {(p.mode === 'pane' ? paneStillFrame(p, p.cols, p.rows) : stillFrame(p, p.cols, p.rows)).map(runs => (
           <Text wrap="truncate">
             {runs.map(run =>
               run.style === 'dim' ? <Text dimColor>{run.text}</Text> : run.style === 'bold' ? <Text bold>{run.text}</Text> : run.text,
